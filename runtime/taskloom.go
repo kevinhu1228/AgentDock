@@ -103,6 +103,9 @@ func attachTaskloomMCP(cfg config.Config, secrets Secrets, graph map[string]any)
 			inner = deps["sessionMcp"]
 		}
 		deps["sessionMcp"] = "session.taskloom-mcp"
+		if len(seen) > 0 {
+			deps["preferences"] = "session.taskloom-mcp"
+		}
 	}
 	if inner != nil {
 		deps["inner"] = inner

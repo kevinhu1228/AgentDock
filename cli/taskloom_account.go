@@ -63,10 +63,15 @@ func setupAccount(ctx context.Context, out io.Writer, cfg config.Config, f *setu
 		return err
 	}
 	active := map[string]bool{}
+	requested := map[string]string{}
 	fmt.Fprintf(out, "Taskloom user %s (%s)\n", viewer.Subject, viewer.Tenant)
 	for i, a := range agents {
 		fmt.Fprintf(out, "%d. %q %s active=%t\n", i+1, a.Name, a.Subject, a.Active)
 		active[a.Subject] = a.Active
+		if a.Runtime != "" {
+			requested[a.Subject] = a.Runtime
+			fmt.Fprintf(out, "   runtime=%q model=%q effort=%q\n", a.Runtime, a.Model, a.Effort)
+		}
 	}
 	fmt.Fprint(out, "Executors:")
 	for _, a := range cfg.Agents {
@@ -118,6 +123,14 @@ func setupAccount(ctx context.Context, out io.Writer, cfg config.Config, f *setu
 			st["owners"] = old.Settings["owners"]
 			if target == "" {
 				target = old.Settings["agentId"]
+			}
+		}
+		if wanted := requested[id]; wanted != "" {
+			if target == "" {
+				target = wanted
+			}
+			if _, ok := cfg.Agent(wanted); !ok || target != wanted {
+				return fmt.Errorf("Agent %s requires the locally configured executor %q", id, wanted)
 			}
 		}
 		st["agentId"] = target

@@ -21,8 +21,10 @@ type Account struct {
 	client      *http.Client
 }
 type OwnedAgent struct {
-	Subject, Name, OwnerID, Kind string
-	Active                       bool
+	Runtime, Model, Effort, RuntimeReport string
+	RuntimeVersion                        int64
+	Subject, Name, OwnerID, Kind          string
+	Active                                bool
 }
 type Lease struct {
 	Subject, ID, Secret string

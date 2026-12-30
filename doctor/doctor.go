@@ -7,6 +7,7 @@ package doctor
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -148,6 +149,25 @@ func Run(ctx context.Context, opt Options) Report {
 									executor, _ := opt.Config.Agent(id)
 									binding.Level = LevelOK
 									binding.Detail = fmt.Sprintf("configured executor=%s model=%q effort=%q", id, executor.Model, executor.Effort)
+									if a.Runtime != "" {
+										binding.Detail = fmt.Sprintf("executor=%s desired=%s revision=%d model=%q effort=%q", id, a.Runtime, a.RuntimeVersion, a.Model, a.Effort)
+										var obs struct {
+											Model, Effort string
+											Confirmed     bool
+										}
+										switch {
+										case a.Runtime != id:
+											binding.Level = LevelFail
+											binding.Detail += " (binding mismatch)"
+										case a.RuntimeReport == "":
+											binding.Detail += " (pending verification)"
+										case json.Unmarshal([]byte(a.RuntimeReport), &obs) != nil || !obs.Confirmed:
+											binding.Level = LevelFail
+											binding.Detail += " (unconfirmed)"
+										default:
+											binding.Detail += fmt.Sprintf(" last confirmed model=%q effort=%q", obs.Model, obs.Effort)
+										}
+									}
 								}
 							}
 							rep.Checks = append(rep.Checks, binding)

@@ -385,6 +385,7 @@ func BuildWithOverrides(ctx context.Context, cfg config.Config, layout Layout, r
 		return nil, nil, err
 	}
 	var bindings []binding
+	var probes []taskloom.PreferenceProbe
 	var personal string
 	var account *taskloom.Account
 	if cfg.Taskloom != nil {
@@ -466,12 +467,24 @@ func BuildWithOverrides(ctx context.Context, cfg config.Config, layout Layout, r
 		return nil, nil, fmt.Errorf("assemble runner: %w", err)
 	}
 	for index, connection := range cfg.Connections() {
-		if connection.DynamicTaskloom() {
-			f, ok := build.GetByID[*taskloom.DynamicFeed](result, "platform."+connection.ConnectionKey()+".feed")
-			if !ok {
-				return nil, nil, fmt.Errorf("missing dynamic feed for %s", connection.ConnectionKey())
+		if connection.Kind == config.TaskloomKind {
+			secret := resolvedPlatforms[connection.ConnectionKey()]
+			adapter := connection.Settings["agentId"]
+			if adapter == "" {
+				adapter = cfg.Runtime.DefaultAgent
 			}
-			bindings = append(bindings, binding{f, connection.Settings["subject"], connection.Settings["tenant"]})
+			probe := taskloom.PreferenceProbe{Base: connection.Settings["baseUrl"], Subject: secret.AppID, Tenant: connection.Settings["tenant"], Adapter: adapter}
+			if connection.DynamicTaskloom() {
+				f, ok := build.GetByID[*taskloom.DynamicFeed](result, "platform."+connection.ConnectionKey()+".feed")
+				if !ok {
+					return nil, nil, fmt.Errorf("missing dynamic feed for %s", connection.ConnectionKey())
+				}
+				bindings = append(bindings, binding{f, probe.Subject, probe.Tenant})
+				probe.Authorization = f.Authorization
+			} else {
+				probe.Authorization = func() (string, error) { return "Bearer " + secret.AppSecret, nil }
+			}
+			probes = append(probes, probe)
 			continue
 		}
 		id := "env.default"
@@ -485,8 +498,8 @@ func BuildWithOverrides(ctx context.Context, cfg config.Config, layout Layout, r
 			}
 		}
 	}
-	if len(bindings) > 0 {
-		runner = &leaseRunner{Runner: runner, account: account, bindings: bindings}
+	if len(probes) > 0 {
+		runner = &leaseRunner{Runner: runner, account: account, bindings: bindings, probes: probes}
 	}
 	return runner, result, nil
 }

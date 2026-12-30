@@ -186,3 +186,11 @@ login:
 ```
 
 重启服务后，发送 `/acp-codex-login` 启动登录，发送 `/acp-codex-login status` 查询状态。
+
+## Taskloom Agent 模型偏好
+
+本地配置的执行器 ID 必须与 Taskloom 的 runtime 匹配。个人账号接入时会显示 Agent 期望的模型，未指定执行器的新绑定使用同名本地执行器。模型和 effort 由当前 Agent 身份读取，不改本地共享模板。多个 Agent 可以使用同一执行器。普通聊天仍用原设置。
+
+运行前使用当前平台连接访问 /me。未配置运行时时沿用本地配置。显式模型覆盖本地模型且不继承旧模型的 effort。指定值未经 ACP 确认时终止该轮。doctor 检查动态绑定时显示期望配置与上次回报。切换执行器还需在本机调整绑定。此功能要求配套 AgentKit 的可选 RuntimePreferences 接口，开发环境用 go.work 联编。
+
+从 v0.2.0 起使用 AgentKit v0.6.0。已绑定的 Agent 保存配置后，AgentDock 定期检查待验证的版本，通过独立 ACP 会话读取选项并验证偏好，不发送任务提示词。实际任务仍会再次确认。正式构建请设置 GOWORK=off。
