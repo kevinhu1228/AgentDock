@@ -9,9 +9,16 @@ import (
 )
 
 // TaskloomAccount shares one personal credential between owner chat and Agent leases.
+type AutoAccess struct {
+	Tenant    string   `yaml:"tenant"`
+	Owner     string   `yaml:"owner"`
+	Executors []string `yaml:"executors"`
+}
 type TaskloomAccount struct {
-	BaseURL    string `yaml:"baseUrl"`
-	Credential string `yaml:"credential"`
+	Name       string      `yaml:"name,omitempty"`
+	Auto       *AutoAccess `yaml:"auto,omitempty"`
+	BaseURL    string      `yaml:"baseUrl"`
+	Credential string      `yaml:"credential"`
 }
 
 func (p Platform) DynamicTaskloom() bool {
@@ -48,6 +55,19 @@ func (c Config) Effective() (Config, error) {
 	}
 	c.Platforms = slices.Clone(c.Platforms)
 	if x := c.Taskloom; x != nil {
+		if len(x.Name) > 100 || strings.ContainsAny(x.Name, "\r\n") {
+			return c, errors.New("invalid Taskloom device name")
+		}
+		if grant := x.Auto; grant != nil {
+			if grant.Owner == "" || grant.Tenant == "" || len(grant.Executors) == 0 {
+				return c, errors.New("Taskloom automatic access requires owner, tenant and executors")
+			}
+			for _, id := range grant.Executors {
+				if _, ok := c.Agent(id); !ok {
+					return c, fmt.Errorf("unknown automatic executor %q", id)
+				}
+			}
+		}
 		if !strings.HasSuffix(x.BaseURL, "/v1") {
 			return c, errors.New("taskloom.baseUrl must end in /v1")
 		}

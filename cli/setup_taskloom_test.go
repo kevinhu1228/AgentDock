@@ -240,4 +240,22 @@ func TestTaskloomAccountDiscoveryAndMigration(t *testing.T) {
 	if after.Taskloom == nil || after.Taskloom.Credential != "env:PERSONAL" || after.MCP["taskloom"].Secret != "" || atlas.Settings["subject"] != "a" || len(atlas.References()) != 0 || forge.Settings["subject"] != "b" || forge.Settings["agentId"] != "fast" {
 		t.Fatal("incorrect migration")
 	}
+	if after.Taskloom.Auto != nil || run("", "--taskloom-auto", "unknown") == nil {
+		t.Fatal("unexpected grant")
+	}
+	if err := run("", "--taskloom-device", "Laptop", "--taskloom-auto", "fast"); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := config.Load(rootEnv.paths.ConfigFile)
+	if err != nil || saved.Taskloom.Auto == nil || saved.Taskloom.Auto.Owner != "rock" || saved.Taskloom.Auto.Tenant != "t" || saved.Taskloom.Name != "Laptop" {
+		t.Fatal("missing scoped grant", err)
+	}
+	srv.Close()
+	if err := run("", "--taskloom-no-auto"); err != nil {
+		t.Fatal(err)
+	}
+	saved, err = config.Load(rootEnv.paths.ConfigFile)
+	if err != nil || saved.Taskloom.Auto != nil || saved.Taskloom.Credential != "env:PERSONAL" {
+		t.Fatal("offline withdrawal", err)
+	}
 }

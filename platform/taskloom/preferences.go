@@ -44,14 +44,17 @@ func (s *SessionMCP) Preferences(ctx context.Context, adapter string) (acp.Runti
 		return pref, nil
 	}
 	var me struct {
-		Kind, Subject, Tenant, Runtime, Model, Effort string
-		RuntimeVersion                                int64
+		Host, Kind, Subject, Tenant, Runtime, Model, Effort string
+		RuntimeVersion                                      int64
 	}
 	if err := s.runtimeRequest(ctx, "/me", nil, &me); err != nil {
 		return pref, err
 	}
 	if me.Kind != "agent" || me.Subject == "" || me.Tenant == "" {
 		return pref, errors.New("missing Taskloom Agent identity")
+	}
+	if me.Host != s.host {
+		return pref, errors.New("Taskloom host binding changed")
 	}
 	if me.Runtime == "" {
 		return pref, nil
@@ -115,6 +118,7 @@ type PreferenceInspector interface {
 	InspectPreferences(context.Context, acp.RuntimeChoice) (acp.RuntimeObservation, error)
 }
 type PreferenceProbe struct {
+	Host                           string
 	Base, Subject, Tenant, Adapter string
 	Authorization                  func() (string, error)
 }
@@ -125,14 +129,17 @@ func (p PreferenceProbe) Check(ctx context.Context, adapter PreferenceInspector)
 		return nil
 	} // dynamic feed has not signed in yet
 	var me struct {
-		Kind, Tenant, Subject, Runtime, Model, Effort, RuntimeReport string
-		RuntimeVersion                                               int64
+		Host, Kind, Tenant, Subject, Runtime, Model, Effort, RuntimeReport string
+		RuntimeVersion                                                     int64
 	}
 	if err = preferenceRequest(ctx, p.Base, auth, "/me", nil, &me); err != nil {
 		return err
 	}
 	if me.Kind != "agent" || me.Subject != p.Subject || me.Tenant == "" || p.Tenant != "" && me.Tenant != p.Tenant {
 		return errors.New("Taskloom identity changed")
+	}
+	if me.Host != p.Host {
+		return nil
 	}
 	if me.RuntimeVersion < 1 || me.Runtime == "" || me.RuntimeReport != "" {
 		return nil

@@ -23,6 +23,7 @@ type Endpoint struct {
 	Secret string `json:"secret"`
 }
 type SessionMCPConfig struct {
+	Host     string              `json:"host,omitempty"`
 	Defaults map[string]Endpoint `json:"defaults"`
 	URL      string              `json:"url"`
 	Secret   string              `json:"secret"`
@@ -34,6 +35,7 @@ type SessionMCPDeps struct {
 	Owners   []OwnerCheck              `json:"owners,omitempty"`
 }
 type SessionMCP struct {
+	host     string
 	inner    capacp.SessionMCPProvider
 	platform capacp.SessionMCPProvider
 	owners   []OwnerCheck
@@ -59,7 +61,7 @@ func (s *SessionMCP) personalOwner(ctx context.Context) (ownerIdentity, bool) {
 }
 
 func NewSessionMCP(cfg SessionMCPConfig, deps SessionMCPDeps) (capacp.SessionMCPProvider, error) {
-	s := &SessionMCP{inner: deps.Inner, platform: deps.Platform, owners: deps.Owners}
+	s := &SessionMCP{host: cfg.Host, inner: deps.Inner, platform: deps.Platform, owners: deps.Owners}
 
 	if len(cfg.Defaults) == 0 && (cfg.URL != "" || cfg.Secret != "") {
 		s.legacy = true

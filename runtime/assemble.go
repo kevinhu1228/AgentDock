@@ -66,6 +66,10 @@ func Graph(cfg config.Config, layout Layout, secrets Secrets) (map[string]any, s
 // replaced together, preventing accidental inheritance of backend-specific values.
 // The input nodes are read-only for this call.
 func GraphWithOverrides(cfg config.Config, layout Layout, secrets Secrets, overrides map[string]Node) (map[string]any, string, error) {
+	return graphForHost(cfg, layout, secrets, overrides, "")
+}
+
+func graphForHost(cfg config.Config, layout Layout, secrets Secrets, overrides map[string]Node, managedID string) (map[string]any, string, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, "", err
 	}
@@ -350,6 +354,24 @@ func GraphWithOverrides(cfg config.Config, layout Layout, secrets Secrets, overr
 			node["config"] = Node{"provider": envID, "scopedProviders": initializers}
 		}
 	}
+	if managedID != "" {
+		// Allow canceled turns to unwind before replacing the agent.
+		graph["runner.default"].(Node)["config"].(Node)["shutdownGraceSecondsOnSignal"] = 10
+		// A managed runner has a single task ingress and no chat defaults.
+		for _, key := range []string{"platform.main", "commands.default", "sessionCommands.default", "env.default", "platform.multiplex"} {
+			delete(graph, key)
+		}
+		deps := graph["runner.default"].(Node)["deps"].(Node)
+		delete(deps, "init")
+		deps["platform"] = "platform.taskloom"
+		graph["session.taskloom-mcp"] = Node{"use": taskloom.SessionMCPKind, "config": Node{"host": managedID}, "deps": Node{"platform": "platform.taskloom"}}
+		for _, entry := range agents {
+			d := entry.(Node)["deps"].(Node)
+			d["sessionMcp"] = "session.taskloom-mcp"
+			d["preferences"] = "session.taskloom-mcp"
+		}
+		return graph, "runner.default", nil
+	}
 	attachScheduling(cfg, layout, secrets, graph)
 	if err := attachTaskloomMCP(cfg, secrets, graph); err != nil {
 		return nil, "", err
@@ -479,8 +501,8 @@ func BuildWithOverrides(ctx context.Context, cfg config.Config, layout Layout, r
 				if !ok {
 					return nil, nil, fmt.Errorf("missing dynamic feed for %s", connection.ConnectionKey())
 				}
-				bindings = append(bindings, binding{f, probe.Subject, probe.Tenant})
 				probe.Authorization = f.Authorization
+				bindings = append(bindings, binding{f, probe})
 			} else {
 				probe.Authorization = func() (string, error) { return "Bearer " + secret.AppSecret, nil }
 			}
@@ -498,8 +520,12 @@ func BuildWithOverrides(ctx context.Context, cfg config.Config, layout Layout, r
 			}
 		}
 	}
-	if len(probes) > 0 {
-		runner = &leaseRunner{Runner: runner, account: account, bindings: bindings, probes: probes}
+	if len(probes) > 0 || account != nil {
+		lr := &leaseRunner{Runner: runner, account: account, bindings: bindings, probes: probes}
+		if account != nil {
+			lr.host = newManaged(cfg, layout, resolved.AgentEnv, probes)
+		}
+		runner = lr
 	}
 	return runner, result, nil
 }

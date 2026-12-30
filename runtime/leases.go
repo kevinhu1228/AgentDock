@@ -12,14 +12,15 @@ import (
 )
 
 type binding struct {
-	feed            *taskloom.DynamicFeed
-	subject, tenant string
+	feed  *taskloom.DynamicFeed
+	probe taskloom.PreferenceProbe
 }
 
 // Start exchanges and renewals only after a successful build. Run joins them on every exit.
 type leaseRunner struct {
 	agentkit.Runner
 	account  *taskloom.Account
+	host     *managedHost
 	bindings []binding
 	probes   []taskloom.PreferenceProbe
 }
@@ -28,8 +29,21 @@ func (r *leaseRunner) Run(ctx context.Context, result *build.Result) error {
 	child, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer func() { cancel(); wg.Wait() }()
+	if r.account != nil && r.host != nil {
+		wg.Go(func() { r.host.reconcile(child, r.account) })
+		// Only advertise authenticated dynamic bindings of this personal account.
+		var dynamic []taskloom.PreferenceProbe
+		for _, b := range r.bindings {
+			dynamic = append(dynamic, b.probe)
+		}
+		var inspectors []taskloom.PreferenceInspector
+		for _, item := range build.CollectInstances[taskloom.PreferenceInspector](result) {
+			inspectors = append(inspectors, item.Value)
+		}
+		wg.Go(func() { r.account.ServeDevice(child, inspectors, dynamic, r.host.device()) })
+	}
 	for _, l := range r.bindings {
-		wg.Go(func() { l.feed.Serve(child, r.account, l.subject, l.tenant) })
+		wg.Go(func() { l.feed.Serve(child, r.account, l.probe.Subject, l.probe.Tenant) })
 	}
 	wg.Go(func() {
 		adapters := map[string]taskloom.PreferenceInspector{}

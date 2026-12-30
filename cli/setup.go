@@ -23,6 +23,9 @@ import (
 
 type setupFlags struct {
 	account, migrate bool
+	autoExecutors    []string
+	disableAuto      bool
+	hostName         string
 	bindings         []string
 	userMCP          bool
 	input            io.Reader
@@ -72,6 +75,9 @@ holds references.`,
 	f.BoolVar(&flags.nonInteract, "non-interactive", false, "never prompt; fail when a required value is missing")
 	f.StringVar(&flags.tenantBrand, "tenant-brand", "", "confirmation page edition: feishu (China) or lark (international); defaults to --platform")
 	f.BoolVar(&flags.noAddons, "no-addons", false, "do not prefill scopes/events on the registration page; configure them manually")
+	f.StringSliceVar(&flags.autoExecutors, "taskloom-auto", nil, "authorize this computer to run owned Agents assigned here using these executors (e.g. codex,claude)")
+	f.BoolVar(&flags.disableAuto, "taskloom-no-auto", false, "withdraw automatic execution on this computer")
+	f.StringVar(&flags.hostName, "taskloom-device", "", "display name for this Taskloom device")
 	f.BoolVar(&flags.account, "taskloom-account", false, "discover owned Agents using one personal credential")
 	f.BoolVar(&flags.migrate, "taskloom-migrate", false, "convert matching static Taskloom instances to renewable credentials")
 	f.StringArrayVar(&flags.bindings, "taskloom-bind", nil, "bind instance:subject=executor (repeatable, default for unnamed)")
@@ -111,7 +117,7 @@ func runSetup(cmd *cobra.Command, flags *setupFlags) error {
 
 	// An install that already has a valid config must not be silently rewritten.
 	cfg, loadErr := config.Load(paths.ConfigFile)
-	if flags.account || flags.migrate || len(flags.bindings) > 0 || (flags.platformKind == "taskloom" && flags.instance == "" && flags.taskloomOwns == "" && !flags.nonInteract && !flags.secretStdin && flags.switchFrom == "" && !flags.restartTaskloom) {
+	if flags.disableAuto || len(flags.autoExecutors) > 0 || flags.hostName != "" || flags.account || flags.migrate || len(flags.bindings) > 0 || (flags.platformKind == "taskloom" && flags.instance == "" && flags.taskloomOwns == "" && !flags.nonInteract && !flags.secretStdin && flags.switchFrom == "" && !flags.restartTaskloom) {
 		if loadErr != nil {
 			return loadErr
 		}

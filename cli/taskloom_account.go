@@ -23,6 +23,22 @@ func setupAccount(ctx context.Context, out io.Writer, cfg config.Config, f *setu
 	if f.instance != "" || f.restartTaskloom || f.switchFrom != "" || f.userMCP || f.platformKind != "" && f.platformKind != "taskloom" {
 		return errors.New("configure the Taskloom account separately from platform switches")
 	}
+	// Withdrawal must still work when Taskloom or the credential is unavailable.
+	if f.disableAuto {
+		if len(f.autoExecutors) > 0 || f.migrate || len(f.bindings) > 0 || f.hostName != "" || f.secretStdin || f.taskloomURL != "" {
+			return errors.New("use --taskloom-no-auto separately from other account changes")
+		}
+		_, err := config.Update(ctx, rootEnv.paths.ConfigFile, func(latest *config.Config) error {
+			if latest.Taskloom != nil {
+				latest.Taskloom.Auto = nil
+			}
+			return nil
+		})
+		if err == nil {
+			fmt.Fprintln(out, "Automatic execution disabled in configuration. Restart AgentDock to apply.")
+		}
+		return err
+	}
 	effective, err := cfg.Effective()
 	if err != nil {
 		return err
@@ -61,6 +77,28 @@ func setupAccount(ctx context.Context, out io.Writer, cfg config.Config, f *setu
 	viewer, agents, err := taskloom.NewAccount(base, secret).Discover(ctx)
 	if err != nil {
 		return err
+	}
+	var grant *config.AutoAccess
+	name := f.hostName
+	if old := cfg.Taskloom; old != nil && old.BaseURL == base {
+		if name == "" {
+			name = old.Name
+		}
+		if old.Auto != nil && old.Auto.Owner == viewer.Subject && old.Auto.Tenant == viewer.Tenant {
+			grant = old.Auto
+		}
+	}
+	if len(name) > 100 || strings.ContainsAny(name, "\n\r") {
+		return errors.New("invalid device name")
+	}
+	if len(f.autoExecutors) > 0 {
+		for _, id := range f.autoExecutors {
+			if _, ok := cfg.Agent(id); !ok {
+				return fmt.Errorf("unknown executor %q", id)
+			}
+		}
+		grant = &config.AutoAccess{Owner: viewer.Subject, Tenant: viewer.Tenant, Executors: f.autoExecutors}
+
 	}
 	active := map[string]bool{}
 	requested := map[string]string{}
@@ -139,7 +177,7 @@ func setupAccount(ctx context.Context, out io.Writer, cfg config.Config, f *setu
 		return nil
 	}
 	selections := f.bindings
-	if len(selections) == 0 && !f.migrate && !f.nonInteract {
+	if len(selections) == 0 && !f.migrate && !f.nonInteract && len(f.autoExecutors) == 0 && f.hostName == "" {
 		fmt.Fprintln(out, "Enter instance:number:executor per line (default for unnamed); blank line to finish.")
 		scanner := bufio.NewScanner(f.input)
 		for scanner.Scan() {
@@ -212,7 +250,7 @@ func setupAccount(ctx context.Context, out io.Writer, cfg config.Config, f *setu
 		if !reflect.DeepEqual(*latest, cfg) {
 			return errors.New("configuration changed during setup; retry")
 		}
-		latest.Taskloom = &config.TaskloomAccount{BaseURL: base, Credential: ref}
+		latest.Taskloom = &config.TaskloomAccount{BaseURL: base, Credential: ref, Name: name, Auto: grant}
 		delete(latest.MCP, "taskloom")
 		for _, key := range order {
 			latest.UpsertPlatform(selected[key])
@@ -220,6 +258,9 @@ func setupAccount(ctx context.Context, out io.Writer, cfg config.Config, f *setu
 		return nil
 	})
 	if err == nil {
+		if len(f.autoExecutors) > 0 {
+			fmt.Fprintf(out, "Local execution authorized for owned Agents assigned to this device: %v\n", grant.Executors)
+		}
 		fmt.Fprintf(out, "Saved Taskloom account and %d bindings. Restart AgentDock to apply. Existing Agent credentials were not revoked.\n", len(selected))
 	}
 	return err
